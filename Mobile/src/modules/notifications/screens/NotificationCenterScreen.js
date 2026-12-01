@@ -1,10 +1,11 @@
-import React, { useState } from "react";
+import React, { useLayoutEffect, useRef } from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
+  ActivityIndicator,
+  FlatList,
   View,
   Text,
-  ScrollView,
   Pressable,
   StyleSheet,
 } from "react-native";
@@ -18,51 +19,14 @@ import {
 
 import AppIcon from "../../../shared/components/AppIcon";
 
-// =====================================================
-// Demo Notifications
-// Replace with backend data when the API is available.
-// =====================================================
-
-const DEMO_NOTIFICATIONS = [
-  {
-    id: "demo-like-1",
-    type: "like",
-    title: "New Like",
-    message: "Someone liked your food review.",
-    createdAt: "2026-11-13T10:30:00",
-    read: false,
-    postId: null,
-  },
-  {
-    id: "demo-reply-1",
-    type: "reply",
-    title: "New Comment Reply",
-    message: "Someone replied to your comment.",
-    createdAt: "2026-11-13T09:15:00",
-    read: false,
-    postId: null,
-  },
-  {
-    id: "demo-system-1",
-    type: "system",
-    title: "Welcome to FoodMap",
-    message: "Discover restaurants and share your experiences.",
-    createdAt: "2026-11-12T16:00:00",
-    read: true,
-    destination: "explore",
-  },
-];
-
-// =====================================================
-// Helpers
-// =====================================================
-
 function getNotificationIcon(type) {
   switch (type) {
     case "like":
+    case "review_like":
       return "like";
 
-    case "reply":
+    case "comment":
+    case "review_reply":
       return "comment";
 
     default:
@@ -71,237 +35,207 @@ function getNotificationIcon(type) {
 }
 
 function formatDate(value) {
+  if (!value) return "";
+
   const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    return "";
-  }
-
-  return date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
 }
 
-// =====================================================
-// Notification Center Screen
-// =====================================================
-
 export default function NotificationCenterScreen({
+  notifications,
   onBack,
   onOpenPost,
   onOpenHome,
   onOpenExplore,
+  onOpenRestaurant,
+  onOpenDish,
+  onSignIn,
 }) {
-  const [notifications, setNotifications] = useState(
-    () => DEMO_NOTIFICATIONS.map((item) => ({ ...item }))
-  );
-
-  const unreadCount = notifications.filter(
-    (item) => !item.read
-  ).length;
-
+  const {
+    items,
+    unreadCount,
+    loading,
+    refreshing,
+    loadingMore,
+    markingRead,
+    error,
+    requiresSignIn,
+    nextCursor,
+    refresh,
+    loadMore,
+    markRead,
+    markAllRead,
+    retry,
+  } = notifications;
   const insets = useSafeAreaInsets();
+  const mounted = useRef(false);
 
-  // =====================================================
-  // Mark One Notification as Read
-  // =====================================================
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
-  function markAsRead(id) {
-    setNotifications((current) =>
-      current.map((item) =>
-        item.id === id
-          ? { ...item, read: true }
-          : item
-      )
-    );
+  async function openNotification(item) {
+    if (!item.isRead && !(await markRead(item))) return;
+    openDestination(item);
   }
 
-  // =====================================================
-  // Mark All as Read
-  // =====================================================
-
-  function markAllAsRead() {
-    setNotifications((current) =>
-      current.map((item) => ({
-        ...item,
-        read: true,
-      }))
-    );
+  async function retryNotificationAction() {
+    const item = await retry();
+    if (item) openDestination(item);
   }
 
-  // =====================================================
-  // Open Notification
-  // =====================================================
+  function openDestination(item) {
+    if (!mounted.current) return;
 
-  function openNotification(item) {
-    markAsRead(item.id);
-
-    // Actual post navigation requires a valid backend post ID.
-    if (
-      (item.type === "like" || item.type === "reply") &&
-      item.postId &&
-      typeof onOpenPost === "function"
+    if (item.type === "like" || item.type === "comment") {
+      if (item.postId && onOpenPost) {
+        onOpenPost(item.postId);
+      } else {
+        onOpenHome?.();
+      }
+    } else if (item.restaurantId && item.dishId && onOpenDish) {
+      onOpenDish(item.dishId, item.restaurantId);
+    } else if (item.restaurantId && onOpenRestaurant) {
+      onOpenRestaurant(item.restaurantId);
+    } else if (
+      item.type === "review_like" ||
+      item.type === "review_reply" ||
+      item.destination === "explore"
     ) {
-      onOpenPost(item.postId);
-      return;
-    }
-
-    // Demo notifications without post IDs open the feed.
-    if (item.type === "like" || item.type === "reply") {
-      onOpenHome?.();
-      return;
-    }
-
-    if (item.destination === "explore") {
       onOpenExplore?.();
     }
   }
 
-  // =====================================================
-  // Render
-  // =====================================================
+  function renderNotification({ item }) {
+    const date = formatDate(item.createdAt);
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Open notification: ${item.title}`}
+        accessibilityHint={item.isRead ? "Read notification" : "Unread notification"}
+        disabled={markingRead}
+        onPress={() => openNotification(item)}
+        style={({ pressed }) => [
+          styles.notificationCard,
+          !item.isRead && styles.unreadCard,
+          pressed && styles.pressed,
+        ]}
+      >
+        <View style={styles.iconContainer}>
+          <AppIcon
+            name={getNotificationIcon(item.type)}
+            size={22}
+            color={colors.primary}
+          />
+        </View>
+
+        <View style={styles.notificationContent}>
+          <View style={styles.titleRow}>
+            <Text style={styles.notificationTitle}>{item.title}</Text>
+            {!item.isRead && <View style={styles.unreadDot} />}
+          </View>
+
+          <Text style={styles.message}>{item.message}</Text>
+          {date ? <Text style={styles.time}>{date}</Text> : null}
+          <Text style={styles.readStatus}>{item.isRead ? "Read" : "Unread"}</Text>
+        </View>
+
+        <AppIcon name="forward" size={18} color={colors.textMuted} />
+      </Pressable>
+    );
+  }
+
+  const canMarkAll = unreadCount > 0 && !markingRead;
+  const showSummary = !requiresSignIn && !loading &&
+    (!error || items.length > 0 || unreadCount > 0);
 
   return (
     <View style={styles.container}>
-      {/* Header */}
-
       <View
-		style={[
-			styles.header,
-			{
-			paddingTop: insets.top,
-			height: 54 + insets.top,
-			},
-		]}
-		>
+        style={[
+          styles.header,
+          { paddingTop: insets.top, height: 54 + insets.top },
+        ]}
+      >
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Back from notifications"
           onPress={onBack}
           style={styles.backButton}
         >
-          <AppIcon
-            name="back"
-            size={24}
-            color={colors.primary}
-          />
+          <AppIcon name="back" size={24} color={colors.primary} />
         </Pressable>
 
-        <Text style={styles.headerTitle}>
-          Notification Center
-        </Text>
-
+        <Text style={styles.headerTitle}>Notification Center</Text>
         <View style={styles.headerSpacer} />
       </View>
 
-      <ScrollView
-        style={styles.scrollView}
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Summary */}
-
-        <View style={styles.summary}>
-          <View>
-            <Text style={styles.heading}>
-              Notifications
-            </Text>
-
-            <Text style={styles.subtitle}>
-              {unreadCount === 0
-                ? "You're all caught up."
-                : `${unreadCount} unread notification${
-                    unreadCount === 1 ? "" : "s"
-                  }`}
-            </Text>
-          </View>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Mark all as read"
-            disabled={unreadCount === 0}
-            onPress={markAllAsRead}
-            style={[
-              styles.markAllButton,
-              unreadCount === 0 && styles.disabled,
-            ]}
-          >
-            <Text style={styles.markAllText}>
-              Mark All Read
-            </Text>
+      {error && !requiresSignIn && (
+        <View style={styles.errorBanner}>
+          <Text accessibilityRole="alert" style={styles.errorText}>{error}</Text>
+          <Pressable accessibilityRole="button" onPress={retryNotificationAction} style={styles.markAllButton}>
+            <Text style={styles.markAllText}>Retry</Text>
           </Pressable>
         </View>
+      )}
 
-        {/* Notification List */}
+      <FlatList
+        testID="notification-list"
+        style={styles.list}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        data={items}
+        keyExtractor={(item) => item.id}
+        renderItem={renderNotification}
+        onRefresh={requiresSignIn ? undefined : refresh}
+        refreshing={Boolean(refreshing)}
+        onEndReached={nextCursor && !error ? loadMore : undefined}
+        onEndReachedThreshold={0.3}
+        ListHeaderComponent={showSummary ? (
+          <View style={styles.summary}>
+            <View>
+              <Text style={styles.heading}>Notifications</Text>
+              <Text style={styles.subtitle} accessibilityLiveRegion="polite">
+                {unreadCount === 0
+                  ? "You're all caught up."
+                  : `${unreadCount} unread notification${unreadCount === 1 ? "" : "s"}`}
+              </Text>
+            </View>
 
-        {notifications.length === 0 ? (
-          <View style={styles.emptyState}>
-            <AppIcon
-              name="notifications-outline"
-              size={42}
-              color={colors.textMuted}
-            />
-
-            <Text style={styles.emptyTitle}>
-              No Notifications Yet
-            </Text>
-
-            <Text style={styles.emptyDescription}>
-              Your notifications will appear here.
-            </Text>
-          </View>
-        ) : (
-          notifications.map((item) => (
             <Pressable
-              key={item.id}
               accessibilityRole="button"
-              accessibilityLabel={`Open notification: ${item.title}`}
-              onPress={() => openNotification(item)}
-              style={({ pressed }) => [
-                styles.notificationCard,
-                !item.read && styles.unreadCard,
-                pressed && styles.pressed,
-              ]}
+              accessibilityLabel="Mark all as read"
+              disabled={!canMarkAll}
+              onPress={markAllRead}
+              style={[styles.markAllButton, !canMarkAll && styles.disabled]}
             >
-              <View style={styles.iconContainer}>
-                <AppIcon
-                  name={getNotificationIcon(item.type)}
-                  size={22}
-                  color={colors.primary}
-                />
-              </View>
-
-              <View style={styles.notificationContent}>
-                <View style={styles.titleRow}>
-                  <Text style={styles.notificationTitle}>
-                    {item.title}
-                  </Text>
-
-                  {!item.read && (
-                    <View style={styles.unreadDot} />
-                  )}
-                </View>
-
-                <Text style={styles.message}>
-                  {item.message}
-                </Text>
-
-                <Text style={styles.time}>
-                  {formatDate(item.createdAt)}
-                </Text>
-
-                <Text style={styles.readStatus}>
-                  {item.read ? "Read" : "Unread"}
-                </Text>
-              </View>
-
-              <AppIcon
-                name="forward"
-                size={18}
-                color={colors.textMuted}
-              />
+              <Text style={styles.markAllText}>Mark All Read</Text>
             </Pressable>
-          ))
-        )}
-      </ScrollView>
+          </View>
+        ) : null}
+        ListEmptyComponent={loading ? (
+          <ActivityIndicator color={colors.primary} accessibilityLabel="Loading notifications" />
+        ) : requiresSignIn ? (
+          <View style={styles.emptyState}>
+            <Text style={styles.emptyTitle}>Sign in to see your notifications</Text>
+            <Pressable accessibilityRole="button" onPress={onSignIn} style={styles.markAllButton}>
+              <Text style={styles.markAllText}>Sign In</Text>
+            </Pressable>
+          </View>
+        ) : !error ? (
+          <View style={styles.emptyState}>
+            <AppIcon name="notifications-outline" size={42} color={colors.textMuted} />
+            <Text style={styles.emptyTitle}>No Notifications Yet</Text>
+            <Text style={styles.emptyDescription}>Your notifications will appear here.</Text>
+          </View>
+        ) : null}
+        ListFooterComponent={loadingMore ? (
+          <ActivityIndicator color={colors.primary} accessibilityLabel="Loading more notifications" />
+        ) : null}
+      />
     </View>
   );
 }
@@ -344,13 +278,27 @@ const styles = StyleSheet.create({
     width: 42,
   },
 
-  scrollView: {
+  list: {
     flex: 1,
   },
 
   content: {
     padding: spacing.lg,
     paddingBottom: spacing.xxxl,
+  },
+
+  errorBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    padding: spacing.lg,
+    backgroundColor: colors.errorLight,
+  },
+
+  errorText: {
+    ...typography.body,
+    color: colors.text,
+    flex: 1,
   },
 
   summary: {

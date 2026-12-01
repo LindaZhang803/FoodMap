@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 
 import NotificationCenterScreen from "./src/modules/notifications/screens/NotificationCenterScreen";
+import useNotifications from "./src/modules/notifications/hooks/useNotifications";
 
 import { API_ORIGIN } from "./src/config/api";
 
@@ -220,6 +221,9 @@ function FoodMapApp() {
 
   const [page, setPage] = useState("home");
   const [showNotifications, setShowNotifications] = useState(false);
+  const inboxOpen = page === "home" && showNotifications;
+  const notifications = useNotifications({ token, inboxOpen });
+  const authPending = ["restoring", "signingIn", "signingOut", "clearing"].includes(auth?.phase);
   const [wheelRequest, setWheelRequest] = useState(null);
   function addDishToWheel(dish) {
     if (!isAuthenticated) { handleLoginRequired('wheel'); return; }
@@ -379,6 +383,17 @@ function FoodMapApp() {
     setShowNotifications(true);
   }
 
+  function signInForNotifications() {
+    setShowNotifications(false);
+    handleLoginRequired("home");
+
+    if (token) {
+      session.logout().catch((error) => {
+        Alert.alert("Sign-in required", error?.message || "Please try again.");
+      });
+    }
+  }
+
   // =====================================================
   // 6. Post Navigation
   // =====================================================
@@ -490,7 +505,7 @@ function FoodMapApp() {
 
   const isHomeDetail =
     page === "home" &&
-    (Boolean(selectedPostId) || showNotifications);
+    Boolean(selectedPostId || selectedPostRestaurantId || inboxOpen);
 
   const headerTitle =
     page === "home" && showNotifications
@@ -548,7 +563,9 @@ function FoodMapApp() {
           !isHomeDetail ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Notifications"
+              accessibilityLabel={notifications.unreadCount > 0
+                ? `Notifications, ${notifications.unreadCount} unread`
+                : "Notifications"}
               onPress={openNotifications}
               style={({ pressed }) => [
                 styles.headerAction,
@@ -560,6 +577,9 @@ function FoodMapApp() {
                 size={24}
                 color={colors.text}
               />
+              {notifications.unreadCount > 0 && (
+                <View style={styles.notificationBadge} />
+              )}
             </Pressable>
           ) : (
             <View style={styles.headerSpacer} />
@@ -668,9 +688,13 @@ function FoodMapApp() {
 
   
   function renderHome() {
-    if (showNotifications) {
+    if (inboxOpen) {
       return (
         <NotificationCenterScreen
+          notifications={authPending
+            ? { ...notifications, loading: true, requiresSignIn: false }
+            : notifications}
+          onSignIn={signInForNotifications}
           onBack={() => {
             setShowNotifications(false);
             setPage("home");
@@ -686,6 +710,14 @@ function FoodMapApp() {
           onOpenPost={(postId) => {
             setShowNotifications(false);
             openPost(postId);
+          }}
+          onOpenRestaurant={(restaurantId) => {
+            closeHomeDetails();
+            openPostRestaurant(restaurantId);
+          }}
+          onOpenDish={(dishId, restaurantId) => {
+            closeHomeDetails();
+            openPostDish(dishId, restaurantId);
           }}
         />
       );
@@ -818,7 +850,7 @@ function FoodMapApp() {
         }
       />
 
-      {!showNotifications && renderHeader()}
+      {!inboxOpen && renderHeader()}
 
       {/* ===============================================
           HOME
@@ -1092,6 +1124,18 @@ const styles = StyleSheet.create({
   headerSpacer: {
     width: 44,
     height: 44,
+  },
+
+  notificationBadge: {
+    position: "absolute",
+    top: 8,
+    right: 8,
+    width: 9,
+    height: 9,
+    borderRadius: radius.pill,
+    backgroundColor: colors.error,
+    borderColor: colors.surface,
+    borderWidth: 1,
   },
 
   // =====================================================
