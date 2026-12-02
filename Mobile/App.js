@@ -37,6 +37,7 @@ import RestaurantBrowser from "./RestaurantBrowser";
 
 import AccountApp from "./AccountApp";
 
+import QuestionnaireRevisionContext from "./src/modules/accounts/QuestionnaireRevisionContext";
 import useAuthSession from "./src/modules/accounts/hooks/useAuthSession";
 
 import FeedRouteScreen from "./src/modules/feed/screens/FeedRouteScreen";
@@ -111,9 +112,16 @@ const PAGE_TITLES = {
 // =====================================================
 
 export default function App() {
+  const session = useAuthSession();
+  const questionnaireRevision = session.auth.phase === "signedIn"
+    ? session.auth.user.spicinessQuestionnaireRevision ?? 0
+    : 0;
+
   return (
     <SafeAreaProvider>
-      <FoodMapApp />
+      <QuestionnaireRevisionContext.Provider value={questionnaireRevision}>
+        <FoodMapApp session={session} />
+      </QuestionnaireRevisionContext.Provider>
     </SafeAreaProvider>
   );
 }
@@ -122,10 +130,8 @@ export default function App() {
 // Main Application
 // =====================================================
 
-function FoodMapApp() {
+function FoodMapApp({ session }) {
   const insets = useSafeAreaInsets();
-
-  const session = useAuthSession();
 
   const auth = session.auth;
 
@@ -1007,6 +1013,7 @@ function FoodMapApp() {
         <AccountApp
           session={session}
           onLoginSuccess={handleLoginSuccess}
+          onSignInRequired={openAccount}
 
           onOpenFavorites={openFavorites}
           onOpenWantToTry={openWantToTry}

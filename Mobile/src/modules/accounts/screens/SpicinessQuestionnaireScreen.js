@@ -1,5 +1,6 @@
 import React, {
   useEffect,
+  useRef,
   useState,
 } from "react";
 
@@ -45,6 +46,12 @@ const EMPTY_PREFERENCES = {
   preferredSpiciness: null,
   spicyFoodFrequency: null,
   maximumSpiciness: null,
+};
+
+const QUESTION_LABELS = {
+  "answers.preferredSpiciness": "Preferred Spiciness",
+  "answers.spicyFoodFrequency": "Spicy Food Frequency",
+  "answers.maximumSpiciness": "Maximum Preferred Spiciness",
 };
 
 // =====================================================
@@ -205,6 +212,7 @@ function QuestionSection({
 
 export default function SpicinessQuestionnaireScreen({
   initialValues = EMPTY_PREFERENCES,
+  savedAt,
   onSubmit,
   onBack,
   saving = false,
@@ -223,6 +231,7 @@ export default function SpicinessQuestionnaireScreen({
 
   const [submitting, setSubmitting] =
     useState(false);
+  const submittingRef = useRef(false);
 
   const busy = saving || submitting;
 
@@ -272,7 +281,7 @@ export default function SpicinessQuestionnaireScreen({
   // =====================================================
 
   async function handleSubmit() {
-    if (busy) {
+    if (busy || submittingRef.current) {
       return;
     }
 
@@ -291,6 +300,7 @@ export default function SpicinessQuestionnaireScreen({
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     setError(null);
 
@@ -309,12 +319,11 @@ export default function SpicinessQuestionnaireScreen({
       // Navigation or a success message is handled
       // by the parent after the API confirms saving.
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to save preferences."
-      );
+      const question = err?.status === 400 && QUESTION_LABELS[err.field];
+      const message = err instanceof Error ? err.message : "Unable to save preferences.";
+      setError(question ? `${question}: ${message}` : message);
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   }
@@ -386,13 +395,18 @@ export default function SpicinessQuestionnaireScreen({
             Tell us about your spice preferences
             to help personalize your food experience.
           </Text>
+          {savedAt && (
+            <Text style={styles.subtitle}>
+              {`Last saved ${new Date(savedAt).toLocaleString()}`}
+            </Text>
+          )}
         </View>
 
         {/* Question 1 */}
 
         <QuestionSection
           number="1"
-          title="Preferred Spiciness"
+          title={QUESTION_LABELS["answers.preferredSpiciness"]}
           description="What level of spiciness do you usually prefer?"
           options={SPICINESS_OPTIONS}
           selectedValue={
@@ -411,7 +425,7 @@ export default function SpicinessQuestionnaireScreen({
 
         <QuestionSection
           number="2"
-          title="Spicy Food Frequency"
+          title={QUESTION_LABELS["answers.spicyFoodFrequency"]}
           description="How often do you eat spicy food?"
           options={FREQUENCY_OPTIONS}
           selectedValue={
@@ -430,7 +444,7 @@ export default function SpicinessQuestionnaireScreen({
 
         <QuestionSection
           number="3"
-          title="Maximum Preferred Spiciness"
+          title={QUESTION_LABELS["answers.maximumSpiciness"]}
           description="What is the maximum spiciness level you are comfortable eating?"
           options={SPICINESS_OPTIONS}
           selectedValue={

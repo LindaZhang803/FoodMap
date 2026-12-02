@@ -1,7 +1,9 @@
 import React, {
   useCallback,
+  useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -22,6 +24,8 @@ import {
   deletePost,
   resolvePostImageUrl,
 } from "../services/postApi";
+
+import QuestionnaireRevisionContext from "../../accounts/QuestionnaireRevisionContext";
 
 import AppIcon from "../../../shared/components/AppIcon";
 import SpicinessCompatibility from "../../../shared/components/SpicinessCompatibility";
@@ -299,6 +303,8 @@ export default function PostDetailScreen({
   onSubmitComment,
   onLoadComments,
 }) {
+  const questionnaireRevision = useContext(QuestionnaireRevisionContext);
+
   // =====================================================
   // State
   // =====================================================
@@ -342,11 +348,19 @@ export default function PostDetailScreen({
   const [avatarFailed, setAvatarFailed] =
     useState(false);
 
+  const postRequest = useMemo(
+    () => ({ postId, token, retry, onLoadComments }),
+    [postId, token, retry, onLoadComments]
+  );
+  const postCompatibility = useRef(null);
+  const loadedDishId = getId(getDish(post));
+
   // =====================================================
   // Load Post
   // =====================================================
 
   useEffect(() => {
+    const { postId, token, onLoadComments } = postRequest;
     let active = true;
 
     const controller =
@@ -458,12 +472,52 @@ export default function PostDetailScreen({
       active = false;
       controller.abort();
     };
-  }, [
-    postId,
-    token,
-    retry,
-    onLoadComments,
-  ]);
+  }, [postRequest]);
+
+  useEffect(() => {
+    if (postCompatibility.current?.request !== postRequest) {
+      postCompatibility.current = { request: postRequest, revision: questionnaireRevision };
+      return;
+    }
+
+    if (!token || loading || !loadedDishId || postCompatibility.current.revision === questionnaireRevision) {
+      return;
+    }
+
+    const controller = new AbortController();
+
+    async function refreshCompatibility() {
+      try {
+        const result = await getPost(postId, { token, signal: controller.signal });
+        const updatedDish = getDish(result);
+        if (controller.signal.aborted || getId(updatedDish) !== loadedDishId) {
+          return;
+        }
+
+        postCompatibility.current.revision = questionnaireRevision;
+        setPost((current) => {
+          const currentDish = getDish(current);
+          if (getId(currentDish) !== loadedDishId) {
+            return current;
+          }
+
+          return {
+            ...current,
+            dish: {
+              ...currentDish,
+              spicinessCompatibility: updatedDish.spicinessCompatibility,
+              spicinessCompatibilityNote: updatedDish.spicinessCompatibilityNote,
+            },
+          };
+        });
+      } catch {
+        // Keep the loaded post and comments if the background read fails.
+      }
+    }
+
+    refreshCompatibility();
+    return () => controller.abort();
+  }, [postRequest, postId, token, loading, loadedDishId, questionnaireRevision]);
 
   // =====================================================
   // Authentication
