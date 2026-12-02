@@ -1,10 +1,12 @@
 import React, {
+  useCallback,
   useEffect,
   useRef,
   useState,
 } from "react";
 
 import {
+  Alert,
   View,
   Text,
   StyleSheet,
@@ -76,6 +78,7 @@ export default function AccountApp({
   session,
   onUserChange,
   onLoginSuccess,
+  onSignInRequired,
 
   onOpenFavorites,
   onOpenWantToTry,
@@ -86,6 +89,8 @@ export default function AccountApp({
     logout,
     updateProfile,
     updateAvatar,
+    updateQuestionnaire,
+    expireSession,
     isSaving,
     isUploading,
     retryRestore,
@@ -101,6 +106,13 @@ export default function AccountApp({
   const previousPhase = useRef(
     auth.phase
   );
+
+  const handleQuestionnaireSessionExpired = useCallback((token) => {
+    Alert.alert("Sign-in required", "Your session expired. Please sign in again.");
+    setAuthPage("login");
+    onSignInRequired?.("profile");
+    return expireSession(token);
+  }, [expireSession, onSignInRequired]);
 
   // =====================================================
   // 1. User Changes
@@ -261,6 +273,8 @@ export default function AccountApp({
         token={auth.token}
         onLogout={logout}
         onSave={updateProfile}
+        onSaveQuestionnaire={updateQuestionnaire}
+        onQuestionnaireSessionExpired={handleQuestionnaireSessionExpired}
         onChangeAvatar={
           updateAvatar
         }

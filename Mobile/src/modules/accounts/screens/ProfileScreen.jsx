@@ -24,6 +24,7 @@ import * as ImagePicker from "expo-image-picker";
 import {
   ApiError,
   getMyReviews,
+  getMySpicinessQuestionnaire,
 } from "../services/authApi";
 
 import ReviewHistorySection from "./ReviewHistorySection";
@@ -41,6 +42,8 @@ import {
   AppButton,
   AppInput,
   AppCard,
+  ErrorState,
+  LoadingState,
 } from "../../../shared/design/UIComponents";
 
 import AppIcon from "../../../shared/components/AppIcon";
@@ -183,6 +186,8 @@ export default function ProfileScreen({
   onLogout,
   onSave,
   onChangeAvatar,
+  onSaveQuestionnaire,
+  onQuestionnaireSessionExpired,
 
   onOpenFavorites,
   onOpenWantToTry,
@@ -196,9 +201,8 @@ export default function ProfileScreen({
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState(() => makeDraft(user));
 
-  // Spiciness Questionnaire
-  const [showSpicinessQuestionnaire, setShowSpicinessQuestionnaire] =
-    useState(false);
+  const [questionnaire, setQuestionnaire] = useState(null);
+  const questionnairePhase = questionnaire?.phase;
 
   const imageUri =
     typeof user.profileImage === "string" &&
@@ -246,9 +250,38 @@ export default function ProfileScreen({
       setIsEditing(false);
       setFailedImageUri("");
       setDraft(makeDraft(user));
-      setShowSpicinessQuestionnaire(false);
+      setQuestionnaire(null);
     }
   }, [user]);
+
+  useEffect(() => {
+    if (questionnairePhase !== "loading") {
+      return;
+    }
+
+    let active = true;
+    async function loadQuestionnaire() {
+      try {
+        const result = await getMySpicinessQuestionnaire(token);
+        if (active) {
+          setQuestionnaire({ phase: "ready", result });
+        }
+      } catch (error) {
+        if (!active) {
+          return;
+        }
+        setQuestionnaire({ phase: "error", message: error.message });
+        if (error.status === 401) {
+          onQuestionnaireSessionExpired?.(token);
+        }
+      }
+    }
+
+    loadQuestionnaire();
+    return () => {
+      active = false;
+    };
+  }, [questionnairePhase, token, user.id, onQuestionnaireSessionExpired]);
 
   function isCurrentOperation(id) {
     return (
@@ -431,23 +464,64 @@ export default function ProfileScreen({
   // Spiciness Questionnaire Navigation
   // =====================================================
 
-  if (showSpicinessQuestionnaire) {
+  function closeQuestionnaire() {
+    setQuestionnaire(null);
+  }
+
+  function openQuestionnaire() {
+    setQuestionnaire({ phase: "loading" });
+  }
+
+  async function saveQuestionnaire(answers) {
+    let result;
+    try {
+      result = await onSaveQuestionnaire(answers);
+    } catch (error) {
+      if (error.status === 401 && mounted.current && displayedUserId.current === user.id) {
+        onQuestionnaireSessionExpired?.(token);
+      }
+      throw error;
+    }
+
+    if (!result || !mounted.current || displayedUserId.current !== user.id) {
+      return false;
+    }
+
+    setQuestionnaire({ phase: "ready", result });
+    Alert.alert("Preferences saved");
+    return true;
+  }
+
+  if (questionnaire) {
+    if (questionnaire.phase !== "ready") {
+      return (
+        <View style={styles.container}>
+          <AppButton
+            title="Back to profile"
+            icon="back"
+            variant="secondary"
+            onPress={closeQuestionnaire}
+          />
+          {questionnaire.phase === "loading" ? (
+            <LoadingState message="Loading spiciness preferences..." />
+          ) : (
+            <ErrorState
+              title="Could not load spiciness preferences"
+              message={questionnaire.message}
+              onRetry={openQuestionnaire}
+            />
+          )}
+        </View>
+      );
+    }
+
+    const savedQuestionnaire = questionnaire.result.questionnaire;
     return (
       <SpicinessQuestionnaireScreen
-        initialValues={{
-          preferredSpiciness:
-            user.spicinessPreferences?.preferredSpiciness ?? null,
-
-          spicyFoodFrequency:
-            user.spicinessPreferences?.spicyFoodFrequency ?? null,
-
-          maximumSpiciness:
-            user.spicinessPreferences?.maximumSpiciness ?? null,
-        }}
-
-        onBack={() => {
-          setShowSpicinessQuestionnaire(false);
-        }}
+        initialValues={savedQuestionnaire?.answers}
+        savedAt={savedQuestionnaire?.savedAt}
+        onSubmit={saveQuestionnaire}
+        onBack={closeQuestionnaire}
       />
     );
   }
@@ -584,9 +658,7 @@ export default function ProfileScreen({
                 accessibilityRole="button"
                 accessibilityLabel="Edit Spiciness Preferences"
                 disabled={busy}
-                onPress={() => {
-                  setShowSpicinessQuestionnaire(true);
-                }}
+                onPress={openQuestionnaire}
                 style={({ pressed }) => [
                   styles.spicinessEntry,
                   pressed && styles.collectionPressed,

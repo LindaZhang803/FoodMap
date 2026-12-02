@@ -814,3 +814,50 @@ test(
     expectSelectedTab("Home");
   }
 );
+
+test("saving spiciness preferences refetches the mounted For You feed", async () => {
+  const fetchOther = global.fetch.getMockImplementation();
+  global.fetch.mockImplementation(async (url, options) => {
+    if (!String(url).endsWith("/api/users/me/spiciness-questionnaire")) {
+      return fetchOther(url, options);
+    }
+
+    if (options.method === "PUT") {
+      return response({
+        questionnaire: { ...JSON.parse(options.body), savedAt: "2026-12-01T12:00:00.000Z" },
+        questionnaireCompleted: true,
+        spicinessQuestionnaireRevision: 1,
+      });
+    }
+
+    return response({
+      questionnaire: null,
+      questionnaireCompleted: false,
+      spicinessQuestionnaireRevision: 0,
+    });
+  });
+
+  function signedInForYouRequests() {
+    return global.fetch.mock.calls.filter(([url, options]) =>
+      String(url).includes("/api/posts?category=forYou") &&
+      options.headers.Authorization === "Bearer test-token"
+    );
+  }
+
+  SecureStore.getItemAsync.mockResolvedValue("test-token");
+  await readyHome();
+  await waitFor(() => expect(signedInForYouRequests()).toHaveLength(1));
+
+  openTab("Profile");
+  fireEvent.press(screen.getByRole("button", { name: "Edit Spiciness Preferences" }));
+  await screen.findByRole("radio", { name: "Sometimes" });
+  fireEvent.press(screen.getAllByRole("radio", { name: "Mild" })[0]);
+  fireEvent.press(screen.getByRole("radio", { name: "Sometimes" }));
+  fireEvent.press(screen.getAllByRole("radio", { name: "Hot" })[1]);
+  fireEvent.press(screen.getByRole("button", { name: "Save Preferences" }));
+
+  await waitFor(() => expect(alert).toHaveBeenCalledWith("Preferences saved"));
+  await waitFor(() => expect(signedInForYouRequests()).toHaveLength(2));
+  openTab("Home");
+  expectSelectedTab("Home");
+});

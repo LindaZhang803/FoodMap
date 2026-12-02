@@ -1,13 +1,21 @@
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 
+import QuestionnaireRevisionContext from "../../src/modules/accounts/QuestionnaireRevisionContext";
 import PostDetailScreen from "../../src/modules/posts/screens/PostDetailScreen";
 import PostFeedScreen from "../../src/modules/posts/screens/PostFeedScreen";
 import RestaurantDetailScreen from "../../src/modules/restaurants/screens/RestaurantDetailScreen";
 import DishBrowserScreen from "../../src/modules/reviews/screens/DishBrowserScreen";
 
 jest.mock("../../src/config/api", () => ({ API_ORIGIN: "http://foodmap.test" }));
-jest.mock("../../src/modules/reviews/components/ReviewPanel", () => () => null);
+jest.mock("../../src/modules/reviews/components/ReviewPanel", () => {
+  const { useState } = require("react");
+  const { TextInput } = require("react-native");
+  return function ReviewPanel() {
+    const [draft, setDraft] = useState("");
+    return <TextInput accessibilityLabel="Review comment" value={draft} onChangeText={setDraft} />;
+  };
+});
 jest.mock("../../src/modules/restaurants/components/PhotoUploadButton", () => () => null);
 
 const token = "test-session";
@@ -17,6 +25,7 @@ const dish = {
   id: "d1",
   name: "Chili noodles",
   restaurantId: "r1",
+  category: "main",
   averageRating: 4,
   reviewCount: 7,
   medianSpiciness: 5,
@@ -38,14 +47,16 @@ const dish = {
 };
 
 const originalFetch = global.fetch;
+let signedInCompatibility;
 
 beforeEach(() => {
+  signedInCompatibility = "Above Preference";
   global.fetch = jest.fn(async (url, options) => {
     const { pathname } = new URL(url);
     const signedIn = options?.headers?.Authorization === `Bearer ${token}`;
     const ratedDish = {
       ...dish,
-      spicinessCompatibility: signedIn ? "Above Preference" : "Unknown",
+      spicinessCompatibility: signedIn ? signedInCompatibility : "Unknown",
       spicinessCompatibilityNote: note,
     };
     const post = { id: "p1", title: "Lunch", restaurant, dish: ratedDish };
@@ -131,4 +142,95 @@ test("post detail displays the dish compatibility result beside its note", async
   rerender(<PostDetailScreen postId="p1" />);
   expect(screen.queryByText("Above Preference")).toBeNull();
   expect(await screen.findByText("Unknown")).toBeOnTheScreen();
+});
+
+function withQuestionnaireRevision(child, revision) {
+  return (
+    <QuestionnaireRevisionContext.Provider value={revision}>
+      {child}
+    </QuestionnaireRevisionContext.Provider>
+  );
+}
+
+test("Home For You reloads compatibility when the questionnaire changes under the same token", async () => {
+  const child = <PostFeedScreen token={token} />;
+  const { rerender } = render(withQuestionnaireRevision(child, 1));
+  expect(await screen.findAllByText("Above Preference")).toHaveLength(2);
+
+  signedInCompatibility = "Within Preference";
+  rerender(withQuestionnaireRevision(child, 2));
+
+  expect(await screen.findAllByText("Within Preference")).toHaveLength(2);
+  expect(screen.queryAllByText("Above Preference")).toHaveLength(0);
+});
+
+test("post detail keeps its comments while applying the latest questionnaire result", async () => {
+  const onLoadComments = jest.fn(async () => [{ id: "c1", content: "Looks delicious!" }]);
+  const child = <PostDetailScreen postId="p1" token={token} onLoadComments={onLoadComments} />;
+  const { rerender } = render(withQuestionnaireRevision(child, 1));
+  await screen.findByText("Looks delicious!");
+  expect(screen.getByText("Above Preference")).toBeOnTheScreen();
+
+  const fetchPost = global.fetch.getMockImplementation();
+  let finishOlderRequest;
+  signedInCompatibility = "Unknown";
+  global.fetch.mockImplementationOnce((...args) => {
+    const response = fetchPost(...args);
+    return new Promise((resolve) => {
+      finishOlderRequest = () => resolve(response);
+    });
+  });
+  rerender(withQuestionnaireRevision(child, 2));
+  expect(screen.queryByText("Looks delicious!")).toBeOnTheScreen();
+
+  signedInCompatibility = "Within Preference";
+  rerender(withQuestionnaireRevision(child, 3));
+  await screen.findByText("Within Preference");
+  await act(async () => finishOlderRequest());
+
+  expect(screen.getByText("Within Preference")).toBeOnTheScreen();
+  expect(screen.getByText("Looks delicious!")).toBeOnTheScreen();
+  expect(onLoadComments).toHaveBeenCalledTimes(1);
+});
+
+test("the inline menu refreshes compatibility and keeps the selected category", async () => {
+  const child = <RestaurantDetailScreen restaurantId="r1" token={token} />;
+  const { rerender } = render(withQuestionnaireRevision(child, 1));
+  expect(await screen.findByText("Above Preference")).toBeOnTheScreen();
+  fireEvent.press(screen.getByRole("button", { name: "Main Dishes" }));
+
+  signedInCompatibility = "Within Preference";
+  rerender(withQuestionnaireRevision(child, 2));
+
+  expect(await screen.findByText("Within Preference")).toBeOnTheScreen();
+  expect(screen.getByRole("button", { name: "Main Dishes", selected: true })).toBeOnTheScreen();
+});
+
+test("an open dish detail refreshes compatibility without losing a review draft", async () => {
+  const child = <DishBrowserScreen restaurantId="r1" isAuthenticated authToken={token} />;
+  const { rerender } = render(withQuestionnaireRevision(child, 1));
+  expect(await screen.findByText("Above Preference")).toBeOnTheScreen();
+  fireEvent.press(screen.getByText("Chili noodles"));
+  await screen.findByText("Median Spiciness");
+  fireEvent.changeText(screen.getByLabelText("Review comment"), "Draft about my lunch");
+
+  signedInCompatibility = "Within Preference";
+  rerender(withQuestionnaireRevision(child, 2));
+
+  expect(screen.queryByDisplayValue("Draft about my lunch")).toBeOnTheScreen();
+  expect(await screen.findByText("Within Preference")).toBeOnTheScreen();
+  expect(screen.getByDisplayValue("Draft about my lunch")).toBeOnTheScreen();
+});
+
+test("a failed questionnaire refresh keeps the open dish and review draft", async () => {
+  const child = <DishBrowserScreen restaurantId="r1" initialDishId="d1" isAuthenticated authToken={token} />;
+  const { rerender } = render(withQuestionnaireRevision(child, 1));
+  await screen.findByText("Above Preference");
+  fireEvent.changeText(screen.getByLabelText("Review comment"), "Draft about my lunch");
+
+  global.fetch.mockRejectedValueOnce(new Error("Network unavailable"));
+  await act(async () => rerender(withQuestionnaireRevision(child, 2)));
+
+  expect(screen.queryByText("Above Preference")).toBeOnTheScreen();
+  expect(screen.getByDisplayValue("Draft about my lunch")).toBeOnTheScreen();
 });
