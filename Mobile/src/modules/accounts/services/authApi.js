@@ -1,6 +1,8 @@
 import { File } from "expo-file-system";
+import { API_ORIGIN as API_BASE_URL } from "../../../config/api";
 
-const API_BASE_URL = "http://127.0.0.1:3000";
+const QUESTIONNAIRE_PATH = "/api/users/me/spiciness-questionnaire";
+const QUESTIONNAIRE_VERSION = 1;
 const REQUEST_TIMEOUT_MS = 15000;
 const AVATAR_TIMEOUT_MS = 30000;
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
@@ -21,10 +23,11 @@ const IMAGE_MIME_TYPES = Object.freeze({
 });
 
 export class ApiError extends Error {
-    constructor(message, status = 0) {
+    constructor(message, status = 0, field) {
         super(message);
         this.name = "ApiError";
         this.status = status;
+        this.field = field;
     }
 }
 
@@ -98,7 +101,10 @@ async function request(path, {
         if (!response.ok) {
             throw new ApiError(
                 getErrorMessage(result),
-                response.status
+                response.status,
+                response.status === 400 && typeof result?.field === "string"
+                    ? result.field
+                    : undefined
             );
         }
 
@@ -314,6 +320,50 @@ export async function updateMyProfile(token, data) {
         ...result,
         user: readUser(result?.user)
     };
+}
+
+async function requestQuestionnaire(token, data) {
+    if (!token) {
+        throw new ApiError("Please sign in again.", 401);
+    }
+
+    let result;
+    try {
+        result = await request(QUESTIONNAIRE_PATH, {
+            token,
+            method: data ? "PUT" : "GET",
+            data
+        });
+    } catch (error) {
+        if (error.status >= 500) {
+            throw new ApiError(
+                "Could not connect to the server. Please try again.",
+                error.status
+            );
+        }
+        throw error;
+    }
+
+    const questionnaire = result?.questionnaire;
+    if (
+        !Number.isSafeInteger(result?.spicinessQuestionnaireRevision) ||
+        typeof result?.questionnaireCompleted !== "boolean" ||
+        (questionnaire === null
+            ? data !== undefined
+            : !questionnaire?.answers || !Number.isFinite(Date.parse(questionnaire.savedAt)))
+    ) {
+        throw new ApiError("Server returned invalid spiciness preferences.");
+    }
+
+    return result;
+}
+
+export function getMySpicinessQuestionnaire(token) {
+    return requestQuestionnaire(token);
+}
+
+export function updateMySpicinessQuestionnaire(token, answers) {
+    return requestQuestionnaire(token, { version: QUESTIONNAIRE_VERSION, answers });
 }
 
 export async function uploadMyAvatar(token, asset) {

@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -8,6 +9,8 @@ import {
 import {
   getPosts,
 } from "../services/postApi";
+
+import QuestionnaireRevisionContext from "../../accounts/QuestionnaireRevisionContext";
 
 // =====================================================
 // Merge Posts Without Duplicates
@@ -37,6 +40,9 @@ export default function usePostFeed({
 } = {}) {
   const [category, setCategory] =
     useState("forYou");
+
+  const questionnaireRevision = useContext(QuestionnaireRevisionContext);
+  const forYouRevision = category === "forYou" ? questionnaireRevision : 0;
 
   const [location, setLocation] =
     useState(null);
@@ -183,11 +189,12 @@ export default function usePostFeed({
       location,
       pageSize,
       token,
+      forYouRevision,
     ]
   );
 
   // =====================================================
-  // Reload When Category / Session Changes
+  // Reload When Category, Session, or For You Preferences Change
   // =====================================================
 
   useEffect(() => {

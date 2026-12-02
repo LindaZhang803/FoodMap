@@ -1,4 +1,5 @@
 import React, {
+  useContext,
   useEffect,
   useMemo,
   useState,
@@ -7,6 +8,8 @@ import React, {
 import {
   createDishRepository,
 } from "../../reviews/services/dishRepository";
+
+import QuestionnaireRevisionContext from "../../accounts/QuestionnaireRevisionContext";
 
 import SpicinessCompatibility, {
   describeSpicinessCompatibility,
@@ -245,6 +248,7 @@ export default function RestaurantDetailScreen({
   onToggleDishFavorite,
   isDishFavoriteLoading,
 }) {
+  const questionnaireRevision = useContext(QuestionnaireRevisionContext);
   const [restaurant, setRestaurant] = useState(null);
 
   const [loading, setLoading] = useState(true);
@@ -281,7 +285,8 @@ export default function RestaurantDetailScreen({
 
   const dishes =
     menuResult?.repository === dishRepository &&
-    menuResult.restaurantId === restaurantId
+    menuResult.restaurantId === restaurantId &&
+    menuResult.questionnaireRevision === questionnaireRevision
       ? menuResult.dishes
       : null;
 
@@ -354,13 +359,16 @@ export default function RestaurantDetailScreen({
   // =====================================================
 
   useEffect(() => {
+    setSelectedCategory("popular");
+  }, [restaurantId, dishRepository, menuRetry]);
+
+  useEffect(() => {
     let active = true;
 
     async function loadMenu() {
       setMenuLoading(true);
       setMenuError(null);
       setMenuResult(null);
-      setSelectedCategory("popular");
 
       if (!restaurantId) {
         setMenuLoading(false);
@@ -405,6 +413,7 @@ export default function RestaurantDetailScreen({
         setMenuResult({
           repository: dishRepository,
           restaurantId,
+          questionnaireRevision,
           dishes: result,
         });
       }catch (err) {
@@ -431,6 +440,7 @@ export default function RestaurantDetailScreen({
     restaurantId,
     dishRepository,
     menuRetry,
+    questionnaireRevision,
   ]);
 
   // =====================================================

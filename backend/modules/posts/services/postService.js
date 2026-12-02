@@ -1273,16 +1273,74 @@ async function createPost({
     )
   );
 
-  // Review photos must be approved before becoming public post photos.
-  const allPhotosApproved = photoIds.every(
-    (photoId) => sourceMap.get(photoId)?.status === "approved"
+  console.log("[Post Debug] Review ID:", String(review._id));
+
+  console.log(
+    "[Post Debug] Requested photo IDs:",
+    photoIds
   );
 
-  if (!allPhotosApproved) {
-    throw new PostError(
-      400,
-      "All review photos must be approved before publishing a post."
-    );
+  console.log(
+    "[Post Debug] Found photos:",
+    sourcePhotos.map(photo => ({
+      id: String(photo._id),
+      reviewId: photo.reviewId
+        ? String(photo.reviewId)
+        : null,
+      status: photo.status,
+    }))
+  );
+
+  // Review photos must be approved before becoming public post photos.
+  // =====================================================
+  // Validate Review Photos Before Publishing
+  // =====================================================
+
+  for (const photoId of photoIds) {
+    const source = sourceMap.get(photoId);
+
+    // Photo must exist and belong to this user.
+    if (!source) {
+      throw new PostError(
+        400,
+        "A review photo was not found or does not belong to your account."
+      );
+    }
+
+    // Photo must be attached to the selected review.
+    if (
+      !source.reviewId ||
+      String(source.reviewId) !== String(review._id)
+    ) {
+      throw new PostError(
+        400,
+        "A photo must belong to the selected review."
+      );
+    }
+
+    // Pending photos cannot be published yet.
+    if (source.status === "pending") {
+      throw new PostError(
+        400,
+        "A review photo is still pending administrator approval."
+      );
+    }
+
+    // Rejected photos cannot be published.
+    if (source.status === "rejected") {
+      throw new PostError(
+        400,
+        "A review photo was rejected. Please upload another photo."
+      );
+    }
+
+    // Only approved photos can be published.
+    if (source.status !== "approved") {
+      throw new PostError(
+        400,
+        "A review photo has an invalid approval status."
+      );
+    }
   }
 
   // ================================================
@@ -1317,13 +1375,12 @@ async function createPost({
       // ==============================================
 
       if (
-        source.reviewId &&
-        String(source.reviewId) !==
-          String(review._id)
+        !source.reviewId ||
+        String(source.reviewId) !== String(review._id)
       ) {
         throw new PostError(
           400,
-          "A photo belongs to another review."
+          "A photo must belong to the selected review."
         );
       }
 

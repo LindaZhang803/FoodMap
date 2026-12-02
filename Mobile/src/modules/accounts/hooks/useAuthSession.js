@@ -7,7 +7,8 @@ import {
     loginUser,
     logoutUser,
     updateMyProfile,
-    uploadMyAvatar
+    uploadMyAvatar,
+    updateMySpicinessQuestionnaire
 } from "../services/authApi";
 
 const TOKEN_KEY = "foodmap.auth.token";
@@ -98,6 +99,23 @@ export default function useAuthSession() {
             }
         }
     }, [isCurrent, withStorage]);
+
+    const expireSession = useCallback(async token => {
+        if (auth.phase !== "signedIn" || auth.token !== token) {
+            return;
+        }
+
+        const id = begin();
+        if (!id) {
+            return;
+        }
+
+        try {
+            await clearLocalSession(id);
+        } finally {
+            finish(id);
+        }
+    }, [auth.phase, auth.token, begin, clearLocalSession, finish]);
 
     useEffect(() => {
         const id = begin();
@@ -323,6 +341,37 @@ export default function useAuthSession() {
         return saveProfile(uploadMyAvatar, asset, true);
     }
 
+    async function updateQuestionnaire(answers) {
+        if (auth.phase !== "signedIn") {
+            return null;
+        }
+
+        const id = begin();
+        if (!id) {
+            return null;
+        }
+
+        try {
+            const result = await updateMySpicinessQuestionnaire(auth.token, answers);
+            if (!isCurrent(id)) {
+                return null;
+            }
+
+            const { questionnaireCompleted, spicinessQuestionnaireRevision } = result;
+            setAuth({
+                ...auth,
+                user: {
+                    ...auth.user,
+                    questionnaireCompleted,
+                    spicinessQuestionnaireRevision
+                }
+            });
+            return result;
+        } finally {
+            finish(id);
+        }
+    }
+
     async function logout() {
         if (auth.phase !== "signedIn") {
             return;
@@ -403,6 +452,8 @@ export default function useAuthSession() {
         logout,
         updateProfile,
         updateAvatar,
+        updateQuestionnaire,
+        expireSession,
         isSaving,
         isUploading,
         retryRestore,

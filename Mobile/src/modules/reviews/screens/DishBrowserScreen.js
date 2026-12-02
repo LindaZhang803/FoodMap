@@ -1,4 +1,5 @@
 import React, {
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -15,6 +16,7 @@ import {
 } from "react-native";
 
 import { API_ORIGIN } from "../../../config/api";
+import QuestionnaireRevisionContext from "../../accounts/QuestionnaireRevisionContext";
 
 import {
   resolveCatalogImageUrl,
@@ -252,6 +254,7 @@ export default function DishBrowserScreen({
   isAuthenticated = false,
   onLoginPress,
 }) {
+  const questionnaireRevision = useContext(QuestionnaireRevisionContext);
   const [dishId, setDishId] = useState(initialDishId);
   const scrollRef = useRef(null);
   const scrollOffset = useRef(0);
@@ -398,16 +401,29 @@ export default function DishBrowserScreen({
         }
       })
       .catch((err) => {
-        if (active) {
-          setResource({
+        if (!active) {
+          return;
+        }
+
+        setResource((current) => {
+          // A preferences refresh keeps the current dish and review draft open.
+          if (
+            current?.key === requestKey &&
+            current.repository === repository &&
+            current.data !== null
+          ) {
+            return current;
+          }
+
+          return {
             key: requestKey,
             repository,
             data: null,
             error:
               err.message ||
               "Unable to load dishes.",
-          });
-        }
+          };
+        });
       });
 
     return () => {
@@ -421,6 +437,7 @@ export default function DishBrowserScreen({
     demo,
     dishSort,
     requestKey,
+    questionnaireRevision,
   ]);
 
   // =====================================================
