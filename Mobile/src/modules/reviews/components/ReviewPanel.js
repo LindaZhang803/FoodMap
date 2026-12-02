@@ -166,7 +166,9 @@ export default function ReviewPanel({
   syntheticSession,
   onCreated,
   onLoginPress,
+  onEditFormReady,
 }) {
+  const formRef = useRef(null);
   const [photos, setPhotos] = useState([]);
   const [sort, setSort] = useState("mostRecent");
   const [editingId, setEditingId] = useState(null);
@@ -529,6 +531,7 @@ export default function ReviewPanel({
   // =====================================================
 
   function startEditing(review) {
+    requestAnimationFrame(() => onEditFormReady?.(formRef.current));
     setEditingId(review.id);
     setDeleteId(null);
 
@@ -889,7 +892,7 @@ export default function ReviewPanel({
       {/* Form */}
 
       {canWriteReview ? (
-        <View style={styles.formSection}>
+        <View ref={formRef} collapsable={false} style={styles.formSection}>
           <Text style={styles.heading}>
             {editingId
               ? "Edit Your Review"

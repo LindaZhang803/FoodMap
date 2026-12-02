@@ -1,6 +1,7 @@
 import React, {
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -252,6 +253,21 @@ export default function DishBrowserScreen({
   onLoginPress,
 }) {
   const [dishId, setDishId] = useState(initialDishId);
+  const scrollRef = useRef(null);
+  const scrollOffset = useRef(0);
+
+  function scrollToReviewForm(form) {
+    const scroll = scrollRef.current;
+    if (!form || !scroll) return;
+    form.measureInWindow((_x, formY) => {
+      scroll.getNativeScrollRef()?.measureInWindow((_scrollX, scrollY) => {
+        scroll.scrollTo({
+          y: Math.max(0, scrollOffset.current + formY - scrollY - 16),
+          animated: true,
+        });
+      });
+    });
+  }
 
   const [resource, setResource] = useState(null);
 
@@ -549,6 +565,7 @@ export default function DishBrowserScreen({
         syntheticSession={syntheticSession}
         onLoginPress={onLoginPress}
         onCreated={handleReviewCreated}
+        onEditFormReady={scrollToReviewForm}
       />
     </View>
   );
@@ -580,6 +597,11 @@ export default function DishBrowserScreen({
       {header}
 
       <ScrollView
+        ref={scrollRef}
+        onScroll={(event) => {
+          scrollOffset.current = event.nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={16}
         style={styles.scrollView}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
