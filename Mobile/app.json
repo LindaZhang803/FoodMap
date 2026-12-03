@@ -27,6 +27,19 @@
         }
       ],
       "expo-asset"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "fce4502d-f68c-4499-b9f3-2a9a6e059590"
+      }
+    },
+    "owner": "jinghan56s-team",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/fce4502d-f68c-4499-b9f3-2a9a6e059590"
+    },
+    "ios": {}
   }
 }

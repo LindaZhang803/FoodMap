@@ -1,29 +1,19 @@
 import Constants from "expo-constants";
 
+// Default backend server hosted on Render.
+const DEFAULT_API_ORIGIN =
+  "https://foodmap-backend-xp0s.onrender.com";
+
 function getApiOrigin() {
+  // Allow developers to configure a different backend URL.
   const configuredUrl = Constants.expoConfig?.extra?.apiUrl;
 
   if (configuredUrl) {
     return configuredUrl.replace(/\/$/, "");
   }
 
-  const expoHost =
-    Constants.expoConfig?.hostUri ||
-    Constants.expoGoConfig?.debuggerHost;
-
-  if (expoHost) {
-    const host = new URL(
-      expoHost.includes("://") ? expoHost : `http://${expoHost}`
-    ).hostname;
-
-    return `http://${host}:3000`;
-  }
-
-  if (typeof window !== "undefined" && window.location?.hostname) {
-    return `http://${window.location.hostname}:3000`;
-  }
-
-  return "http://localhost:3000";
+  // Use the deployed backend when no custom URL is provided.
+  return DEFAULT_API_ORIGIN;
 }
 
 export const API_ORIGIN = getApiOrigin();
